@@ -21,26 +21,26 @@ interface FundingRateChartProps {
 
 export function FundingRateChart({ data, lines }: FundingRateChartProps) {
   return (
-    <div className="h-[400px]">
+    <div className="h-[270px] text-xs sm:h-[400px]">
       <ResponsiveContainer width="100%" height="100%">
         <LineChart
           data={data}
           margin={{
             top: 5,
-            right: 30,
-            left: 20,
+            right: 10,
+            left: 0,
             bottom: 5,
           }}
         >
-          <CartesianGrid strokeDasharray="3 3" />
+          <CartesianGrid vertical={false} stroke="hsl(var(--border))" strokeDasharray="3 3" />
           <XAxis 
             dataKey="dateTs"
-            tickFormatter={(value) => new Date(Number(value)).toLocaleString()}
+            tickFormatter={(value) => new Date(Number(value)).toLocaleDateString(undefined, {month:"short",day:"numeric"})}
           />
-          <YAxis
+          <YAxis width={76}
             tickFormatter={(value) => `${(Number(value) * 100).toFixed(4)}%`}
           />
-          <Tooltip 
+          <Tooltip contentStyle={{ background: "hsl(var(--card))", borderRadius: 10 }}
             labelFormatter={(label) => new Date(Number(label)).toLocaleString()}
             formatter={(value) => `${(Number(value) * 100).toFixed(4)}%`}
           />
@@ -50,8 +50,8 @@ export function FundingRateChart({ data, lines }: FundingRateChartProps) {
               key={line}
               type="monotone"
               dataKey={line}
-              dot={false}
-              stroke={`hsl(${index * 60}, 70%, 50%)`}
+              strokeWidth={2} dot={data.length === 1}
+              stroke={`hsl(${164 + index * 60}, 70%, 50%)`}
             />
           ))}
         </LineChart>

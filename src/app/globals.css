@@ -86,3 +86,95 @@ body {
     @apply bg-background text-foreground;
   }
 }
+
+:root {
+  --background: 160 20% 97%;
+  --foreground: 166 38% 11%;
+  --primary: 166 84% 25%;
+  --muted: 160 18% 95%;
+  --muted-foreground: 168 10% 37%;
+  --border: 162 14% 88%;
+  --input: var(--border);
+  --accent: 159 53% 92%;
+  --accent-foreground: var(--primary);
+  --ring: var(--primary);
+  --radius: .85rem;
+}
+.dark {
+  --background: 170 35% 6%;
+  --foreground: 165 22% 95%;
+  --card: 170 23% 10%;
+  --popover: var(--card);
+  --primary: 158 71% 61%;
+  --primary-foreground: 170 36% 8%;
+  --muted: 170 18% 14%;
+  --muted-foreground: 165 12% 69%;
+  --border: 168 15% 20%;
+  --accent: 166 45% 16%;
+}
+body { font-family: system-ui, sans-serif; }
+.landing { background-image: radial-gradient(ellipse at 74% 40%, #103b34, transparent 48%); }
+.wave { width: 118%; margin: -12% -9%; pointer-events: none; }
+.market-nav {
+  @apply flex items-center gap-1 bg-card text-sm font-medium text-muted-foreground;
+}
+.market-nav a {
+  @apply flex items-center justify-center gap-2 rounded-xl px-4 py-3 hover:bg-muted;
+}
+.market-nav [aria-current] { @apply bg-accent text-primary; }
+.market { padding-bottom: 5rem; font-variant-numeric: tabular-nums; }
+.market h1 { @apply text-2xl font-bold tracking-tight sm:text-3xl; }
+.toolbar { @apply mb-5 flex flex-wrap items-center justify-between gap-5; }
+.filters { @apply flex gap-2; }
+.market button[role=combobox], .trend button:not([role=checkbox]), .auth input, .auth button {
+  @apply min-h-11 bg-card;
+}
+.auth button[type=submit] { @apply bg-primary hover:opacity-90; }
+
+.auth { @apply rounded-2xl shadow-lg; }
+.panel { @apply overflow-hidden rounded-2xl border bg-card shadow-sm; }
+.market th { @apply h-12 bg-muted font-semibold; }
+.market td, .market th { @apply px-5 py-1; }
+.market td { height: 56px; }
+.market td:first-child:not([colspan]) { @apply text-muted-foreground; }
+.market td[colspan] { @apply py-14 text-muted-foreground; }
+.market th button { min-height: 42px; }
+.symbols th:nth-last-child(-n+2) { text-align: center; }
+.rates :is(td, th):nth-last-child(-n+2):not([colspan]) { text-align: right; }
+.rates td:nth-child(3) span { @apply rounded-md px-2 py-1 font-semibold; }
+.rates .text-red-500 { @apply bg-rose-500/10 text-rose-700 dark:text-rose-300; }
+.rates .text-green-500 { @apply bg-emerald-500/10 text-emerald-700 dark:text-emerald-300; }
+.trend label { @apply flex min-h-11 items-center; }
+.modal-panel { max-height: 92dvh; overflow-y: auto; }
+
+@media (max-width: 767px) {
+  .market-nav {
+    @apply fixed inset-x-0 bottom-0 z-30 justify-around border-t px-2 pt-1 text-xs;
+    padding-bottom: calc(.25rem + env(safe-area-inset-bottom));
+  }
+  .market-nav a { @apply flex-1 flex-col gap-1 py-2; }
+  .market { padding-bottom: calc(6rem + env(safe-area-inset-bottom)); }
+  .wave { margin: -14% -9% -9%; }
+  input { font-size: 16px !important; }
+  .statistics > div { @apply p-3; }
+}
+@media (max-width: 639px) {
+  .filters { @apply grid w-full grid-cols-2; }
+  .filters button[role=combobox] { @apply w-full px-2 text-xs; }
+  .filters button:nth-of-type(3) { grid-column: 1 / -1; }
+  .trend button:not([role=checkbox]) { width: 100%; }
+  .market :is(td, th):first-child:not([colspan]),
+  .symbols :is(td, th):nth-child(3) { display: none; }
+  .market :is(td, th), .market th button { @apply px-1 text-xs; }
+  .market :is(td, th):nth-child(2) { overflow-wrap: anywhere; }
+  .market :is(td, th):last-child { padding-right: 10px; }
+  .rates :is(td, th) div { gap: 2px; }
+  .symbols :is(td, th):nth-child(2) { padding-left: 12px; }
+  .rates td:nth-child(3) span { padding-inline: 3px; }
+  .rates th svg { width: 13px; }
+  .modal-panel { width: calc(100% - 1.5rem); padding: 2.75rem .75rem 1rem; border-radius: 1rem; }
+  .modal-panel > button { padding: 12px; top: 0; right: 0; }
+}
+@media (max-width: 360px) {
+  .filters { grid-template-columns: 1fr; }
+}

@@ -2,6 +2,7 @@
 
 import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
+import { Brand } from "@/components/market-shell"
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -51,9 +52,10 @@ function RegisterForm() {
 
   return (
     <div className="min-h-svh flex items-center justify-center p-4">
-      <Card className="w-full max-w-sm">
+      <Card className="auth w-full max-w-sm">
         <CardHeader>
-          <CardTitle>Register</CardTitle>
+          <Brand />
+          <CardTitle className="pt-4 text-2xl">Register</CardTitle>
         </CardHeader>
         <CardContent>
           {error && (

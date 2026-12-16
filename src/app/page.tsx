@@ -1,65 +1,69 @@
-import Image from "next/image";
+import Image from "next/image"
+import Link from "next/link"
+import { ArrowUpRight, ArrowRight, Github, Heart, ChartSpline, Coins, LayoutGrid } from "lucide-react"
+import { Brand } from "@/components/market-shell"
+import { Dialog, DialogContent, DialogTitle, DialogTrigger } from "@/components/ui/dialog"
+
+function Wave() {
+  return <svg viewBox="0 0 640 460" aria-hidden="true" className="wave">
+    <defs>
+      <linearGradient id="tide">
+        <stop stopColor="#0f766e" stopOpacity="0" />
+        <stop offset=".45" stopColor="#41edb6" />
+        <stop offset=".74" stopColor="#b1ffe7" />
+        <stop offset="1" stopColor="#06b6d4" stopOpacity=".3" />
+      </linearGradient>
+      <pattern id="dots" width="24" height="24" patternUnits="userSpaceOnUse">
+        <circle cx="12" cy="12" r="1" fill="#69ebc4" opacity=".24" />
+      </pattern>
+    </defs>
+    <rect width="640" height="460" fill="url(#dots)" />
+    <g fill="none" stroke="url(#tide)">
+      {Array.from({ length: 68 }, (_, i) =>
+        <path key={i} d={`M0 ${310+i} C180 ${310-i*5} 220 ${460+i*2} 360 ${160+i*3} S540 ${320-i*4} 660 ${75+i*3}`} />)}
+    </g>
+  </svg>
+}
 
 export default function Home() {
-  return (
-    <div className="min-h-screen bg-white dark:bg-gray-900 flex flex-col">
-      {/* Main content - will take all available space and center content */}
-      <div className="flex-1 flex items-center py-8 md:py-0">
-        <div className="container mx-auto px-4">
-          <div className="flex flex-col md:flex-row gap-12 items-center">
-            {/* Left side - QR Code */}
-            <div className="w-full md:w-1/2 flex justify-center">
-              <div className="relative w-[280px] h-[280px] md:w-[400px] md:h-[400px]">
-                <Image
-                  src="/pay_qr.JPG"
-                  alt="WeChat Pay QR Code"
-                  fill
-                  className="object-contain"
-                  priority
-                />
-              </div>
-            </div>
-
-            {/* Right side - Content */}
-            <div className="w-full md:w-1/2 space-y-6">
-              <h1 className="text-3xl md:text-4xl font-bold text-gray-900 dark:text-white">
-                支持与赞助
-              </h1>
-              <div className="prose dark:prose-invert">
-                <p className="text-lg text-gray-600 dark:text-gray-300">
-                  感谢您对本项目的支持！您的赞助将帮助我们持续改进和维护服务。
-                </p>
-                <p className="text-lg text-gray-600 dark:text-gray-300">
-                  扫描左侧二维码即可进行赞助。
-                </p>
-              </div>
-              <div className="pt-6 flex gap-4 flex-wrap">
-                <a
-                  href="/funding-rate"
-                  className="inline-block bg-blue-600 hover:bg-blue-700 text-white px-8 py-3 rounded-lg font-medium transition-colors"
-                >
-                  开始使用
-                </a>
-                <a
-                  href="https://github.com/wuwen1030/master-crypto"
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-block bg-gray-700 hover:bg-gray-800 text-white px-8 py-3 rounded-lg font-medium transition-colors"
-                >
-                  查看源代码
-                </a>
-              </div>
-            </div>
-          </div>
+  return <main lang="zh-CN" className="landing min-h-svh overflow-hidden bg-[#071513] text-white">
+    <div className="mx-auto max-w-7xl px-5 sm:px-10">
+      <header className="flex h-20 items-center justify-between border-b border-white/10">
+        <Brand />
+        <a className="flex items-center gap-2 text-sm hover:text-emerald-300" href="https://github.com/wuwen1030/master-crypto"><Github size={18} />GitHub</a>
+      </header>
+      <section className="relative grid items-center pt-12 md:min-h-[56vh] md:grid-cols-2 md:py-20">
+        <div className="relative z-10">
+          <p className="mb-5 font-mono text-xs tracking-[.18em] text-emerald-300">KRAKEN / PERPETUALS</p>
+          <h1 className="text-[clamp(2rem,5vw,4.5rem)] font-bold leading-[1.22]">永续合约<br /><span className="text-emerald-300">资金费率</span>看板</h1>
+          <p className="my-6 leading-7 text-slate-300">对比累计费率，跟踪你关注的交易对。</p>
+          <Link href="/funding-rate" className="inline-flex items-center gap-5 rounded-xl bg-emerald-300 px-6 py-3.5 font-semibold text-[#071513] hover:bg-emerald-200">查看行情 <ArrowRight size={19} /></Link>
         </div>
-      </div>
-
-      {/* Footer - will stay at bottom */}
-      <footer className="py-8 border-t border-gray-200 dark:border-gray-800">
-        <div className="container mx-auto px-4 text-center text-gray-600 dark:text-gray-400">
-          <p>© 2024 Master Crypto. All rights reserved.</p>
-        </div>
+        <Wave />
+      </section>
+      <nav className="relative grid gap-3 md:grid-cols-3">
+        {[
+          { href: "/funding-rate", title: "费率总览", note: "按累计费率或 24 小时成交量排序", icon: LayoutGrid },
+          { href: "/funding-rate/trend", title: "历史趋势", note: "查看每日费率与区间统计", icon: ChartSpline },
+          { href: "/symbols", title: "交易对", note: "搜索合约，管理收藏与抵押品筛选", icon: Coins },
+        ].map(({ href, title, note, icon: Icon }) =>
+          <Link key={href} href={href} className="group flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[.04] p-5 transition hover:border-emerald-300/60 lg:p-7">
+            <Icon className="shrink-0 text-emerald-300" />
+            <div><h2 className="font-semibold">{title}</h2><p className="mt-1 text-sm text-slate-400">{note}</p></div>
+            <ArrowUpRight className="ml-auto shrink-0 text-slate-400 group-hover:text-emerald-300" size={18} />
+          </Link>)}
+      </nav>
+      <footer className="flex items-center justify-between py-10 text-sm text-slate-400">
+        © Crypto Master
+        <Dialog>
+          <DialogTrigger className="flex items-center gap-2 py-3 hover:text-emerald-300"><Heart size={16} />支持与赞助</DialogTrigger>
+          <DialogContent className="max-w-sm text-foreground">
+            <DialogTitle>微信扫码赞助</DialogTitle>
+            <Image src="/pay_qr.JPG" alt="微信支付二维码" width={320} height={320} className="max-h-[60svh] object-contain" />
+            感谢你支持项目的开发与维护！
+          </DialogContent>
+        </Dialog>
       </footer>
     </div>
-  );
+  </main>
 }

@@ -28,14 +28,7 @@ import {
 import { ArrowUpDown, ArrowUp, ArrowDown, Heart } from "lucide-react"
 import { Button } from "@/components/ui/button"
 import { FundingRateChart } from '@/components/ui/line-chart'
-import {
-  Pagination,
-  PaginationContent,
-  PaginationItem,
-  PaginationLink,
-  PaginationNext,
-  PaginationPrevious,
-} from "@/components/ui/pagination"
+import { MarketPager } from "@/components/market-pager"
 import { useFavorites } from '@/hooks/useFavorites'
 import { useSession } from '@/hooks/useSession'
 
@@ -97,6 +90,7 @@ export default function FundingRatePage() {
   const [timeRange, setTimeRange] = useState('1d')
   const [tickers, setTickers] = useState<TickerWithFunding[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [completedTickers, setCompletedTickers] = useState(0)
   const [totalTickers, setTotalTickers] = useState(0)
   const [sortField, setSortField] = useState<SortField>('fundingRate')
@@ -158,6 +152,7 @@ export default function FundingRatePage() {
     }
     return sortOrder === 'asc' ? comparison : -comparison
   })
+
 
   const totalPages = Math.ceil(sortedTickers.length / itemsPerPage)
   const startIndex = (currentPage - 1) * itemsPerPage
@@ -255,6 +250,7 @@ export default function FundingRatePage() {
 
         setTickers(tickersWithFunding)
       } catch (error) {
+        setFailed(true)
         console.error('Error fetching data:', error)
       } finally {
         setLoading(false)
@@ -288,10 +284,13 @@ export default function FundingRatePage() {
   }
 
   return (
-    <div className="px-4 pb-4">
-      <div className="flex flex-row items-center justify-between mb-6">
-        <h1 className="text-xl md:text-2xl font-bold">Funding Rate Overview</h1>
-        <div className="flex flex-col gap-3 md:flex-row md:items-center md:gap-4">
+    <div className="rates">
+      <div className="toolbar">
+        <div>
+          <h1>Funding rates</h1>
+          <p className="mt-1 text-sm text-muted-foreground">Kraken perpetuals · {loading ? 'Loading…' : filteredTickers.length + ' contracts'}</p>
+        </div>
+        <div className="filters">
           <Select value={favoriteFilter} onValueChange={(value) => setFavoriteFilter(value as FavoriteFilter)}>
             <SelectTrigger className="w-[160px]">
               <SelectValue placeholder="Favorite filter" />
@@ -329,7 +328,7 @@ export default function FundingRatePage() {
         </div>
       </div>
 
-      <div className="rounded-md border bg-card">
+      <div className="panel">
         <Table>
           <TableHeader>
             <TableRow>
@@ -341,7 +340,7 @@ export default function FundingRatePage() {
                   className="h-auto px-0 font-medium hover:bg-transparent"
                 >
                   <div className="flex items-center gap-2">
-                    {`Symbol (${filteredTickers.length})`}
+                    Symbol
                     {sortField === 'symbol' ? (
                       sortOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
                     ) : <ArrowUpDown className="h-4 w-4" />}
@@ -355,7 +354,7 @@ export default function FundingRatePage() {
                   className="h-auto px-0 font-medium hover:bg-transparent"
                 >
                   <div className="flex items-center gap-2">
-                    Cumulative Value
+                    <span><span className="hidden sm:inline">Cumulative </span>Rate</span>
                     {sortField === 'fundingRate' ? (
                       sortOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
                     ) : <ArrowUpDown className="h-4 w-4" />}
@@ -369,7 +368,7 @@ export default function FundingRatePage() {
                   className="h-auto px-0 font-medium hover:bg-transparent"
                 >
                   <div className="flex items-center gap-2">
-                    24h Volume
+                    <span>24h Vol<span className="hidden sm:inline">ume</span></span>
                     {sortField === 'volume' ? (
                       sortOrder === 'asc' ? <ArrowUp className="h-4 w-4" /> : <ArrowDown className="h-4 w-4" />
                     ) : <ArrowUpDown className="h-4 w-4" />}
@@ -382,12 +381,15 @@ export default function FundingRatePage() {
             {loading ? (
               <TableRow>
                 <TableCell colSpan={4} className="text-center">
-                  {`Loading... (Processing data, completed ${completedTickers}/${totalTickers || 0} tickers)`}
+                  <div className="mx-auto grid max-w-xs gap-3 py-12 text-muted-foreground" role="status">
+                    Loading contracts · {completedTickers} / {totalTickers}
+                    <progress className="h-1.5 w-full accent-emerald-500" max={totalTickers || 1} value={completedTickers} />
+                  </div>
                 </TableCell>
               </TableRow>
             ) : sortedTickers.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={4} className="text-center">No data available</TableCell>
+                <TableCell colSpan={4} className="text-center">{failed ? <>Market data unavailable. <button className="underline" onClick={() => window.location.reload()}>Retry</button></> : "No matching contracts"}</TableCell>
               </TableRow>
             ) : (
               currentTickers.map((ticker, index) => (
@@ -402,7 +404,7 @@ export default function FundingRatePage() {
                       <Button
                         variant="ghost"
                         size="sm"
-                        className="h-8 w-8 p-0"
+                        aria-label={`Favorite ${ticker.symbol}`} aria-pressed={favorites.has(ticker.symbol)} className="size-11 shrink-0 p-0"
                         onClick={(event) => {
                           event.stopPropagation()
                           handleFavoriteToggle(ticker.symbol)
@@ -431,41 +433,14 @@ export default function FundingRatePage() {
         </Table>
       </div>
 
-      {!loading && sortedTickers.length > 0 && (
-        <div className="flex justify-center mt-4">
-          <Pagination>
-            <PaginationContent>
-              <PaginationItem>
-                <PaginationPrevious 
-                  onClick={() => setCurrentPage(prev => Math.max(1, prev - 1))}
-                />
-              </PaginationItem>
-              {Array.from({ length: totalPages }, (_, i) => i + 1).map((page) => (
-                <PaginationItem key={page}>
-                  <PaginationLink
-                    onClick={() => setCurrentPage(page)}
-                    isActive={currentPage === page}
-                  >
-                    {page}
-                  </PaginationLink>
-                </PaginationItem>
-              ))}
-              <PaginationItem>
-                <PaginationNext
-                  onClick={() => setCurrentPage(prev => Math.min(totalPages, prev + 1))}
-                />
-              </PaginationItem>
-            </PaginationContent>
-          </Pagination>
-        </div>
-      )}
+      {!loading && <MarketPager page={currentPage} total={totalPages} onChange={setCurrentPage} />}
 
       <Dialog open={showModal} onOpenChange={setShowModal}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{selectedSymbol} Funding Rate History</DialogTitle>
           </DialogHeader>
-          <div className="py-4">
+          <div className="min-w-0 py-4">
             <FundingRateChart data={historicalRates} lines={['fundingRate']} />
           </div>
         </DialogContent>

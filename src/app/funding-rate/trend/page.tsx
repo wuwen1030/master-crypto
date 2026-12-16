@@ -50,7 +50,12 @@ interface Stats {
   minValue: number
 }
 
+import { useIsMobile } from "@/hooks/use-mobile"
+import { ChartSpline } from "lucide-react"
+
 export default function FundingDatePage() {
+  const mobile = useIsMobile()
+  const [message, setMessage] = useState("Loading contracts…")
   const [tickers, setTickers] = useState<Ticker[]>([])
   const [selectedPairs, setSelectedPairs] = useState<string[]>([])
   const [rates, setRates] = useState<TimeSeriesPoint[]>([])
@@ -70,7 +75,8 @@ export default function FundingDatePage() {
         .filter((t: Ticker) => t.tag === 'perpetual')
         .sort((a, b) => a.symbol.localeCompare(b.symbol))
       setTickers(perpetuals)
-    })
+      setMessage("Select a contract to see its daily funding rates.")
+    }).catch(() => setMessage("Contracts unavailable. Refresh to retry."))
   }, [])
 
   const calculateStats = useCallback((data: TimeSeriesPoint[]) => {
@@ -114,6 +120,10 @@ export default function FundingDatePage() {
 
   useEffect(() => {
     if (selectedPairs.length > 0) {
+      let active = true
+      setMessage("Loading history…")
+      setStats([])
+      setRates([])
       Promise.all(
         selectedPairs.map((symbol) =>
           getFundingRates(symbol).then((data) => ({
@@ -122,10 +132,15 @@ export default function FundingDatePage() {
           }))
         )
       ).then((results) => {
+        if (!active) return
         const formattedData = formatChartData(results, dateRange)
         setRates(formattedData)
-        setStats(calculateStats(formattedData))
+        if (formattedData.length) setStats(calculateStats(formattedData))
+        else setMessage("No funding rates in this date range.")
+      }).catch(() => {
+        if (active) setMessage("History unavailable. Try a different contract or refresh.")
       })
+      return () => { active = false }
     }
   }, [selectedPairs, dateRange, calculateStats])
 
@@ -184,14 +199,15 @@ export default function FundingDatePage() {
   }
 
   return (
-    <div className="p-4">
-      <div className="flex gap-4">
-        <div className="flex items-center gap-2">
+    <div className="trend">
+      <h1 className="mb-5">Funding trends</h1>
+      <div className="flex flex-wrap items-center gap-3">
+        <div className="contents">
           <Select
             value={selectedPairs.join(',')}
             onValueChange={(value) => setSelectedPairs(value ? value.split(',') : [])}
           >
-            <SelectTrigger className="w-[180px]">
+            <SelectTrigger className="sm:w-[180px]">
               <SelectValue placeholder="Select pairs" />
             </SelectTrigger>
             <SelectContent>
@@ -255,7 +271,7 @@ export default function FundingDatePage() {
               mode="range"
               selected={dateRange}
               onSelect={(range) => setDateRange(range || { from: undefined, to: undefined })}
-              numberOfMonths={2}
+              numberOfMonths={mobile ? 1 : 2}
             />
           </PopoverContent>
         </Popover>
@@ -266,7 +282,7 @@ export default function FundingDatePage() {
           <h3 className="text-xl font-bold mb-6">Statistics Overview</h3>
           <div className="space-y-6">
             {stats.map((stat) => (
-              <Card key={stat.symbol} className="shadow-lg hover:shadow-xl transition-shadow duration-300">
+              <Card key={stat.symbol} className="statistics">
                 <CardHeader className="pb-4">
                   <CardTitle className="text-xl font-bold text-center text-primary">
                     {stat.symbol}
@@ -274,52 +290,52 @@ export default function FundingDatePage() {
                 </CardHeader>
                 <CardContent>
                   {/* 响应式网格：小屏幕2列3行，超宽屏6列1行 */}
-                  <div className="grid grid-cols-2 lg:grid-cols-6 gap-3 lg:gap-4">
-                    <div className="text-center p-2 lg:p-3 bg-blue-50 rounded-lg border border-blue-200">
-                      <div className="text-xs font-medium text-blue-600 uppercase tracking-wide mb-1 leading-tight">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-6 gap-3 lg:gap-4">
+                    <div className="text-center p-2 lg:p-3 bg-muted rounded-lg">
+                      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1 leading-tight">
                         Total
                       </div>
-                      <div className="text-sm lg:text-lg font-bold text-blue-800 leading-tight">
+                      <div className="text-sm lg:text-lg font-bold text-foreground leading-tight">
                         {(stat.total * 100).toFixed(4)}%
                       </div>
                     </div>
-                    <div className="text-center p-2 lg:p-3 bg-indigo-50 rounded-lg border border-indigo-200">
-                      <div className="text-xs font-medium text-indigo-600 uppercase tracking-wide mb-1 leading-tight">
+                    <div className="text-center p-2 lg:p-3 bg-muted rounded-lg">
+                      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1 leading-tight">
                         Average
                       </div>
-                      <div className="text-sm lg:text-lg font-bold text-indigo-800 leading-tight">
+                      <div className="text-sm lg:text-lg font-bold text-foreground leading-tight">
                         {(stat.average * 100).toFixed(4)}%
                       </div>
                     </div>
-                    <div className="text-center p-2 lg:p-3 bg-green-50 rounded-lg border border-green-200">
-                      <div className="text-xs font-medium text-green-600 uppercase tracking-wide mb-1 leading-tight">
+                    <div className="text-center p-2 lg:p-3 bg-muted rounded-lg">
+                      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1 leading-tight">
                         Positive<br className="lg:hidden" /> Days
                       </div>
-                      <div className="text-sm lg:text-lg font-bold text-green-800 leading-tight">
+                      <div className="text-sm lg:text-lg font-bold text-foreground leading-tight">
                         {stat.positiveDays}
                       </div>
                     </div>
-                    <div className="text-center p-2 lg:p-3 bg-red-50 rounded-lg border border-red-200">
-                      <div className="text-xs font-medium text-red-600 uppercase tracking-wide mb-1 leading-tight">
+                    <div className="text-center p-2 lg:p-3 bg-muted rounded-lg">
+                      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1 leading-tight">
                         Negative<br className="lg:hidden" /> Days
                       </div>
-                      <div className="text-sm lg:text-lg font-bold text-red-800 leading-tight">
+                      <div className="text-sm lg:text-lg font-bold text-foreground leading-tight">
                         {stat.negativeDays}
                       </div>
                     </div>
-                    <div className="text-center p-2 lg:p-3 bg-emerald-50 rounded-lg border border-emerald-200">
-                      <div className="text-xs font-medium text-emerald-600 uppercase tracking-wide mb-1 leading-tight">
+                    <div className="text-center p-2 lg:p-3 bg-muted rounded-lg">
+                      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1 leading-tight">
                         Daily<br className="lg:hidden" /> Max
                       </div>
-                      <div className="text-sm lg:text-lg font-bold text-emerald-800 leading-tight">
+                      <div className="text-sm lg:text-lg font-bold text-foreground leading-tight">
                         {(stat.maxValue * 100).toFixed(4)}%
                       </div>
                     </div>
-                    <div className="text-center p-2 lg:p-3 bg-rose-50 rounded-lg border border-rose-200">
-                      <div className="text-xs font-medium text-rose-600 uppercase tracking-wide mb-1 leading-tight">
+                    <div className="text-center p-2 lg:p-3 bg-muted rounded-lg">
+                      <div className="text-xs font-medium text-muted-foreground uppercase tracking-wide mb-1 leading-tight">
                         Daily<br className="lg:hidden" /> Min
                       </div>
-                      <div className="text-sm lg:text-lg font-bold text-rose-800 leading-tight">
+                      <div className="text-sm lg:text-lg font-bold text-foreground leading-tight">
                         {(stat.minValue * 100).toFixed(4)}%
                       </div>
                     </div>
@@ -332,8 +348,12 @@ export default function FundingDatePage() {
       )}
 
       <div className="mt-6">
-        {rates.length > 0 && (
-          <FundingRateChart data={rates} lines={selectedPairs} />
+        {rates.length > 0 ? (
+          <div className="panel p-2 sm:p-6"><FundingRateChart data={rates} lines={selectedPairs} /></div>
+        ) : (
+          <div role="status" className="panel grid justify-items-center gap-4 px-4 py-20 text-center text-muted-foreground">
+            <ChartSpline size={40} className="text-primary" />{message}
+          </div>
         )}
       </div>
     </div>

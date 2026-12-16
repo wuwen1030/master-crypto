@@ -221,7 +221,7 @@ export default function SymbolsPage() {
         accessorKey: "symbol",
         header: "Symbol",
         cell: ({ row }) => (
-          <span className="font-mono">{row.original.symbol}</span>
+          <span className="font-mono">{row.original.symbol}<span className="block font-sans text-muted-foreground sm:hidden">{row.original.displayName}</span></span>
         ),
       },
       {
@@ -240,7 +240,7 @@ export default function SymbolsPage() {
               variant="ghost"
               size="sm"
               onClick={() => handleFavoriteToggle(row.original.symbol)}
-              className="h-8 w-8 p-0"
+              aria-label={`Favorite ${row.original.symbol}`} aria-pressed={row.original.isFavorite} className="size-11 p-0"
             >
               <Heart
                 className={`h-4 w-4 ${
@@ -268,7 +268,7 @@ export default function SymbolsPage() {
                   row.original.isCollateral
                 )
               }
-              className="h-8 w-8 p-0"
+              className="size-11 p-0"
               title={
                 row.original.isCollateral
                   ? "Remove from collateral"
@@ -323,7 +323,7 @@ export default function SymbolsPage() {
 
   if (loading) {
     return (
-      <div className="flex flex-1 flex-col gap-4 p-4">
+      <div className="symbols flex flex-col gap-4">
         <div className="flex items-center gap-2">
           <Search className="h-4 w-4" />
           <div className="h-9 w-80 bg-muted animate-pulse rounded-md" />
@@ -346,7 +346,7 @@ export default function SymbolsPage() {
 
   if (error) {
     return (
-      <div className="flex flex-1 flex-col gap-4 p-4">
+      <div className="symbols flex flex-col gap-4">
         <Card>
           <CardContent className="flex flex-col items-center justify-center p-8">
             <p className="text-muted-foreground mb-4">{error}</p>
@@ -358,16 +358,17 @@ export default function SymbolsPage() {
   }
 
   return (
-    <div className="flex flex-1 flex-col gap-4 p-4">
+    <div className="symbols flex flex-col gap-4">
+      <h1>Symbols</h1>
       <div className="flex flex-col gap-2 lg:flex-row lg:items-center lg:justify-between">
         <div className="flex w-full flex-col gap-2 sm:flex-row sm:items-center">
-          <div className="relative flex-1 max-w-sm">
-            <Search className="absolute left-2 top-2.5 h-4 w-4 text-muted-foreground" />
+          <div className="relative flex-1 sm:max-w-sm">
+            <Search className="absolute left-2 top-3.5 h-4 w-4 text-muted-foreground" />
             <Input
               placeholder="Search symbols..."
               value={searchTerm}
               onChange={(event) => setSearchTerm(event.target.value)}
-              className="pl-8"
+              className="h-11 pl-8"
             />
           </div>
           {searchTerm && (
@@ -381,7 +382,7 @@ export default function SymbolsPage() {
           )}
         </div>
 
-        <div className="flex w-full flex-col gap-2 sm:flex-row sm:justify-end">
+        <div className="filters">
           <Select
             value={favoriteFilter}
             onValueChange={(value) =>
@@ -416,14 +417,7 @@ export default function SymbolsPage() {
         </div>
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Symbols</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <DataTable table={table} emptyMessage={emptyMessage} />
-        </CardContent>
-      </Card>
+      <DataTable table={table} emptyMessage={emptyMessage} />
     </div>
   );
 }
