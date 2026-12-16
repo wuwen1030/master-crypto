@@ -1,10 +1,10 @@
 "use client"
 
-import { useEffect, useState } from 'react'
+import { createContext, useContext, useEffect, useState } from 'react'
 
 export type SessionUser = { id: string; email: string }
 
-export function useSession() {
+export function useSessionState() {
   const [user, setUser] = useState<SessionUser | null>(null)
   const [loading, setLoading] = useState(true)
 
@@ -35,3 +35,11 @@ export function useSession() {
   return { user, loading, setUser }
 }
 
+
+export const SessionContext = createContext<ReturnType<typeof useSessionState> | null>(null)
+
+export function useSession() {
+  const session = useContext(SessionContext)
+  if (!session) throw new Error("Session provider missing")
+  return session
+}

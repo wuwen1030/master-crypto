@@ -3,6 +3,7 @@
 import { Suspense, useState } from 'react'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Brand } from "@/components/market-shell"
+import { marketRedirect } from '@/lib/redirect'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
@@ -11,7 +12,7 @@ import Link from 'next/link'
 function LoginForm() {
   const router = useRouter()
   const search = useSearchParams()
-  const redirect = search.get('redirect') || '/'
+  const redirect = marketRedirect(search.get('redirect'))
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)

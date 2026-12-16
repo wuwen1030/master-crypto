@@ -1,55 +1,47 @@
 import { NextResponse } from 'next/server'
-import { startOfHour, isSameHour } from 'date-fns'
+import { summarize, type Summary } from '@/lib/funding'
+import type { FundingRateResponse } from '@/types/kraken'
 
-// 创建一个缓存 Map，key 是 symbol，value 是 { data: unknown, timestamp: Date }
-const cache = new Map<string, { data: unknown; timestamp: Date }>()
-const MAX_CACHE_ENTRIES = 500
+const summaries = new Map<string, { expires: number, summary: Summary }>()
+const pending = new Map<string, Promise<FundingRateResponse>>()
+
+async function loadHistory(symbol: string) {
+  const url = new URL('https://futures.kraken.com/derivatives/api/v4/historicalfundingrates')
+  url.searchParams.set('symbol', symbol)
+  const response = await fetch(url, { cache: 'no-store', signal: AbortSignal.timeout(15000) })
+  if (!response.ok) throw new Error('Kraken request failed')
+  const data: FundingRateResponse = await response.json()
+  if (!Array.isArray(data.rates) || data.result === 'error') throw new Error('Invalid history')
+  return data
+}
 
 export async function GET(request: Request) {
+  const { searchParams } = new URL(request.url)
+  const symbol = searchParams.get('symbol')
+  if (!symbol || !/^[a-z0-9_-]{1,64}$/i.test(symbol)) {
+    return NextResponse.json({ error: 'Invalid symbol' }, { status: 400 })
+  }
+  const compact = searchParams.get('summary') === '1'
+  const now = Date.now()
+  const cached = summaries.get(symbol)
+  if (compact && cached && cached.expires > now) return NextResponse.json(cached.summary)
+
   try {
-    const { searchParams } = new URL(request.url)
-    const symbol = searchParams.get('symbol')
-    
-    if (!symbol) {
-      return NextResponse.json({ error: 'Symbol is required' }, { status: 400 })
+    let history = pending.get(symbol)
+    if (!history) {
+      history = loadHistory(symbol).finally(() => pending.delete(symbol))
+      pending.set(symbol, history)
     }
-
-    // 检查缓存
-    const cachedData = cache.get(symbol)
-    const now = new Date()
-    
-    // 如果缓存存在且在同一个整点内，直接返回缓存数据
-    if (cachedData && isSameHour(cachedData.timestamp, now)) {
-      return NextResponse.json(cachedData.data)
+    const data = await history
+    if (!compact) return NextResponse.json(data)
+    const entry = summarize(data.rates, now)
+    if (data.rates.length) summaries.set(symbol, entry)
+    if (summaries.size > 500) {
+      const oldest = summaries.keys().next().value
+      if (oldest) summaries.delete(oldest)
     }
-
-    // 如果没有缓存或不在同一个整点，则从 Kraken API 获取数据
-    const response = await fetch(
-      `https://futures.kraken.com/derivatives/api/v4/historicalfundingrates?symbol=${symbol}`
-    )
-    
-    if (!response.ok) {
-      throw new Error(`HTTP error! status: ${response.status}`)
-    }
-    
-    const data = await response.json()
-
-    // 更新缓存，使用当前整点的时间戳，并做简单的容量控制（FIFO）
-    cache.set(symbol, {
-      data,
-      timestamp: startOfHour(now),
-    })
-    if (cache.size > MAX_CACHE_ENTRIES) {
-      const oldestKey = cache.keys().next().value
-      if (oldestKey) cache.delete(oldestKey)
-    }
-    
-    return NextResponse.json(data)
-  } catch (error) {
-    console.error('Funding rates fetch error:', error)
-    return NextResponse.json(
-      { error: 'Failed to fetch funding rates' }, 
-      { status: 500 }
-    )
+    return NextResponse.json(entry.summary)
+  } catch {
+    return NextResponse.json({ error: 'Failed to fetch funding rates' }, { status: 502 })
   }
 }

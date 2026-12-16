@@ -59,7 +59,7 @@ export default function SymbolsPage() {
 
   const router = useRouter();
   const pathname = usePathname();
-  const { favorites, isFavorite, toggleFavorite } = useFavorites();
+  const { favorites, toggleFavorite } = useFavorites();
   const { user } = useSession();
 
   useEffect(() => {
@@ -111,15 +111,6 @@ export default function SymbolsPage() {
     fetchData();
   }, []);
 
-  useEffect(() => {
-    setSymbols((previous) =>
-      previous.map((symbol) => ({
-        ...symbol,
-        isFavorite: isFavorite(symbol.symbol),
-      }))
-    );
-  }, [favorites, isFavorite]);
-
   const handleFavoriteToggle = useCallback(
     (symbol: string) => {
       if (!user) {
@@ -136,6 +127,10 @@ export default function SymbolsPage() {
 
   const handleCollateralToggle = useCallback(
     async (symbol: string, currentState: boolean) => {
+      if (!user) {
+        router.push("/login?redirect=/symbols");
+        return;
+      }
       setSymbols((previous) =>
         previous.map((item) =>
           item.symbol === symbol
@@ -174,11 +169,13 @@ export default function SymbolsPage() {
         console.error(caughtError);
       }
     },
-    []
+    [router, user]
   );
 
   const filteredSymbols = useMemo(() => {
-    let current = symbols;
+    let current = symbols.map(item => ({
+      ...item, isFavorite: favorites.has(item.symbol),
+    }));
 
     if (searchTerm) {
       const term = searchTerm.toLowerCase();
@@ -202,7 +199,7 @@ export default function SymbolsPage() {
     }
 
     return current;
-  }, [symbols, searchTerm, favoriteFilter, collateralFilter]);
+  }, [symbols, favorites, searchTerm, favoriteFilter, collateralFilter]);
 
   useEffect(() => {
     setPagination((previous) => ({ ...previous, pageIndex: 0 }));

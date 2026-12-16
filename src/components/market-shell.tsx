@@ -5,7 +5,7 @@ import { usePathname } from "next/navigation"
 import { ChartNoAxesCombined, LayoutGrid, ChartSpline, Coins } from "lucide-react"
 import { ModeToggle } from "./mode-toggle"
 import { TooltipProvider } from "./ui/tooltip"
-import { useSession } from "@/hooks/useSession"
+import { SessionContext, useSessionState } from "@/hooks/useSession"
 
 const pages = [
   { href: "/funding-rate", title: "Overview", icon: LayoutGrid },
@@ -22,7 +22,8 @@ export function Brand() {
 
 export default function MarketShell({ children }: { children: React.ReactNode }) {
   const path = usePathname()
-  const { user, loading } = useSession()
+  const session = useSessionState()
+  const { user, loading } = session
   const redirect = encodeURIComponent(path)
   async function logout() {
     const res = await fetch("/api/auth/logout", { method: "POST" })
@@ -51,6 +52,8 @@ export default function MarketShell({ children }: { children: React.ReactNode })
         </div>
       </div>
     </header>
-    <main className="market mx-auto max-w-7xl px-3 pt-6 sm:px-6 sm:pt-10">{children}</main>
+    <SessionContext.Provider value={session}>
+      <main className="market mx-auto max-w-7xl px-3 pt-6 sm:px-6 sm:pt-10">{children}</main>
+    </SessionContext.Provider>
   </TooltipProvider>
 }

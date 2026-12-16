@@ -20,13 +20,18 @@ async function ensureCollateralSeed() {
   const sql = getSql()
   if (collateralSeeded) return sql
 
-  for (const symbol of DEFAULT_SYMBOLS) {
-    await sql`
-      INSERT INTO collateral_tickers (symbol)
-      VALUES (${symbol})
-      ON CONFLICT (symbol) DO NOTHING
-    `
-  }
+  // Remember initialization even when the last symbol is deliberately removed.
+  await sql`CREATE TABLE IF NOT EXISTS collateral_seed (id BOOLEAN PRIMARY KEY)`
+  await sql`
+    WITH first_seed AS (
+      INSERT INTO collateral_seed (id) VALUES (TRUE)
+      ON CONFLICT DO NOTHING RETURNING id
+    )
+    INSERT INTO collateral_tickers (symbol)
+    SELECT unnest(${DEFAULT_SYMBOLS}::text[]) FROM first_seed
+    WHERE NOT EXISTS (SELECT 1 FROM collateral_tickers)
+    ON CONFLICT DO NOTHING
+  `
 
   collateralSeeded = true
   return sql
@@ -85,15 +90,10 @@ export async function replaceCollateral(tickers: string[]): Promise<string[]> {
     )
   )
 
-  await sql`DELETE FROM collateral_tickers`
-
-  for (const symbol of normalized) {
-    await sql`
-      INSERT INTO collateral_tickers (symbol)
-      VALUES (${symbol})
-      ON CONFLICT (symbol) DO NOTHING
-    `
-  }
+  await sql.transaction([
+    sql`DELETE FROM collateral_tickers`,
+    sql`INSERT INTO collateral_tickers (symbol) SELECT unnest(${normalized}::text[])`,
+  ])
 
   return fetchCollateralTickers(sql)
 }

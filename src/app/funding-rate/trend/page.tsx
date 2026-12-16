@@ -1,10 +1,11 @@
 'use client'
 
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { DateRange } from 'react-day-picker'
 import { addDays } from 'date-fns'
 import { getTickers, getFundingRates } from '@/lib/kraken'
-import { FundingRateChart, type TimeSeriesPoint } from '@/components/ui/line-chart'
+import { FundingRateChart } from '@/components/funding-chart'
+import type { TimeSeriesPoint } from '@/components/ui/line-chart'
 import { Button } from '@/components/ui/button'
 import { Calendar } from '@/components/ui/calendar'
 import {
@@ -27,7 +28,7 @@ import {
 } from '@/components/ui/select'
 import { CalendarIcon } from '@radix-ui/react-icons'
 import { format } from 'date-fns'
-import { ExternalLink } from 'lucide-react'
+import { ChartSpline, ExternalLink } from 'lucide-react'
 import { getShowOnlyFavorites, setShowOnlyFavorites as saveShowOnlyFavorites } from '@/lib/utils'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -40,33 +41,22 @@ import { useSession } from '@/hooks/useSession'
 import { useFavorites } from '@/hooks/useFavorites'
 import { useRouter } from 'next/navigation'
 
-interface Stats {
-  symbol: string
-  total: number
-  average: number
-  positiveDays: number
-  negativeDays: number
-  maxValue: number
-  minValue: number
-}
-
+import { dailyStats } from "@/lib/funding"
 import { useIsMobile } from "@/hooks/use-mobile"
-import { ChartSpline } from "lucide-react"
 
 export default function FundingDatePage() {
   const mobile = useIsMobile()
   const [message, setMessage] = useState("Loading contracts…")
   const [tickers, setTickers] = useState<Ticker[]>([])
   const [selectedPairs, setSelectedPairs] = useState<string[]>([])
-  const [rates, setRates] = useState<TimeSeriesPoint[]>([])
+  const [history, setHistory] = useState<TimeSeriesPoint[]>([])
   const [dateRange, setDateRange] = useState<DateRange>({
     from: addDays(new Date(), -7),
     to: new Date(),
   })
   const [showOnlyFavorites, setShowOnlyFavorites] = useState(false)
-  const [stats, setStats] = useState<Stats[]>([])
   const { user } = useSession()
-  const { favoritesList } = useFavorites()
+  const { favorites } = useFavorites()
   const router = useRouter()
 
   useEffect(() => {
@@ -79,115 +69,42 @@ export default function FundingDatePage() {
     }).catch(() => setMessage("Contracts unavailable. Refresh to retry."))
   }, [])
 
-  const calculateStats = useCallback((data: TimeSeriesPoint[]) => {
-    return selectedPairs.map(symbol => {
-      let total = 0
-      let count = 0
-      let positiveDays = 0
-      let negativeDays = 0
-      let maxValue = -Infinity
-      let minValue = Infinity
-      
-      data.forEach(item => {
-        if (symbol in item) {
-          const dailyValue = item[symbol] // 这已经是按日聚合的值
-          total += dailyValue
-          count++
-          
-          if (dailyValue > 0) {
-            positiveDays++
-          } else if (dailyValue < 0) {
-            negativeDays++
-          }
-          
-          // 按日统计的最大最小值
-          maxValue = Math.max(maxValue, dailyValue)
-          minValue = Math.min(minValue, dailyValue)
-        }
-      })
-
-      return {
-        symbol,
-        total: parseFloat(total.toFixed(4)),
-        average: parseFloat((total / (count || 1)).toFixed(4)),
-        positiveDays,
-        negativeDays,
-        maxValue: count > 0 ? parseFloat(maxValue.toFixed(4)) : 0,
-        minValue: count > 0 ? parseFloat(minValue.toFixed(4)) : 0
-      }
+  useEffect(() => {
+    if (!selectedPairs.length) return
+    const controller = new AbortController()
+    setMessage("Loading history…")
+    setHistory([])
+    Promise.all(selectedPairs.map(async symbol => {
+      const { rates } = await getFundingRates(symbol, controller.signal)
+      return { symbol, rates }
+    })).then(results => {
+      if (controller.signal.aborted) return
+      setHistory(aggregateDays(results))
+      setMessage("No funding rates in this date range.")
+    }).catch(() => {
+      if (!controller.signal.aborted) setMessage("History unavailable. Try a different contract or refresh.")
     })
+    return () => controller.abort()
   }, [selectedPairs])
 
-  useEffect(() => {
-    if (selectedPairs.length > 0) {
-      let active = true
-      setMessage("Loading history…")
-      setStats([])
-      setRates([])
-      Promise.all(
-        selectedPairs.map((symbol) =>
-          getFundingRates(symbol).then((data) => ({
-            symbol,
-            rates: data.rates,
-          }))
-        )
-      ).then((results) => {
-        if (!active) return
-        const formattedData = formatChartData(results, dateRange)
-        setRates(formattedData)
-        if (formattedData.length) setStats(calculateStats(formattedData))
-        else setMessage("No funding rates in this date range.")
-      }).catch(() => {
-        if (active) setMessage("History unavailable. Try a different contract or refresh.")
-      })
-      return () => { active = false }
-    }
-  }, [selectedPairs, dateRange, calculateStats])
-
-  useEffect(() => {
-    setShowOnlyFavorites(getShowOnlyFavorites())
-  }, [])
-
-
-
-  const formatChartData = (
-    results: { symbol: string; rates: FundingRate[] }[],
-    dateRange: DateRange
-  ) => {
-    const dailySums = new Map<number, Record<'dateTs', number> & Record<string, number>>()
-
-    results.forEach(({ symbol, rates }) => {
-      rates.forEach((rate) => {
-        const ts = new Date(rate.timestamp).getTime()
-        const dayStart = new Date(ts)
-        dayStart.setHours(0, 0, 0, 0)
-        const dayTs = dayStart.getTime()
-
-        if (!dailySums.has(dayTs)) {
-          dailySums.set(dayTs, { dateTs: dayTs } as Record<'dateTs', number> & Record<string, number>)
-        }
-
-        const dayData = dailySums.get(dayTs)!
-        if (!(symbol in dayData)) {
-          dayData[symbol] = 0
-        }
-
-        dayData[symbol] = dayData[symbol] + rate.relativeFundingRate
-      })
-    })
-
+  const rates = useMemo(() => {
     const from = dateRange.from ? new Date(dateRange.from).setHours(0, 0, 0, 0) : -Infinity
     const to = dateRange.to ? new Date(dateRange.to).setHours(23, 59, 59, 999) : Infinity
+    return history.filter(day => day.dateTs >= from && day.dateTs <= to)
+  }, [dateRange, history])
 
-    return Array.from(dailySums.values())
-      .filter((d) => d.dateTs >= from && d.dateTs <= to)
-      .sort((a, b) => a.dateTs - b.dateTs)
-  }
+  const stats = useMemo(() => rates.length ? selectedPairs.map(symbol => ({
+    symbol, ...dailyStats(rates.map(day => day[symbol]).filter(Number.isFinite))
+  })) : [], [rates, selectedPairs])
+
+  useEffect(() => {
+    setShowOnlyFavorites(!!user && getShowOnlyFavorites())
+  }, [user])
 
   const filteredSymbols = useMemo(() => {
     if (!showOnlyFavorites) return tickers
-    return tickers.filter(symbol => favoritesList.includes(symbol.symbol))
-  }, [tickers, showOnlyFavorites, favoritesList])
+    return tickers.filter(symbol => favorites.has(symbol.symbol))
+  }, [tickers, showOnlyFavorites, favorites])
 
   const handleShowOnlyFavoritesChange = (checked: boolean) => {
     if (checked && !user) {
@@ -358,4 +275,18 @@ export default function FundingDatePage() {
       </div>
     </div>
   )
+}
+
+function aggregateDays(results: { symbol: string; rates: FundingRate[] }[]) {
+  const days = new Map<number, TimeSeriesPoint>()
+  for (const { symbol, rates } of results) {
+    for (const { timestamp, relativeFundingRate } of rates) {
+      const dateTs = new Date(timestamp).setHours(0, 0, 0, 0)
+      if (!Number.isFinite(dateTs) || !Number.isFinite(relativeFundingRate)) continue
+      const day: TimeSeriesPoint = days.get(dateTs) ?? { dateTs }
+      day[symbol] = (day[symbol] ?? 0) + relativeFundingRate
+      days.set(dateTs, day)
+    }
+  }
+  return Array.from(days.values()).sort((a, b) => a.dateTs - b.dateTs)
 }

@@ -27,7 +27,8 @@ import {
 } from "@/components/ui/dialog"
 import { ArrowUpDown, ArrowUp, ArrowDown, Heart } from "lucide-react"
 import { Button } from "@/components/ui/button"
-import { FundingRateChart } from '@/components/ui/line-chart'
+import { FundingRateChart } from '@/components/funding-chart'
+import { timeRangeToHours, type Summary } from '@/lib/funding'
 import { MarketPager } from "@/components/market-pager"
 import { useFavorites } from '@/hooks/useFavorites'
 import { useSession } from '@/hooks/useSession'
@@ -47,22 +48,9 @@ const timeOptions = [
   { value: '360d', label: '360 Days' },
 ]
 
-const timeRangeToHours = {
-  '1h': 1,
-  '2h': 2,
-  '4h': 4,
-  '8h': 8,
-  '12h': 12,
-  '1d': 24,
-  '7d': 24 * 7,
-  '14d': 24 * 14,
-  '30d': 24 * 30,
-  '90d': 24 * 90,
-  '180d': 24 * 180,
-  '360d': 24 * 360,
-}
 
 const formatVolume = (volume: number) => {
+  if (!Number.isFinite(volume)) return '—'
   if (volume >= 1000000000) {
     return `${(volume / 1000000000).toFixed(1)}B`
   }
@@ -76,9 +64,7 @@ const formatVolume = (volume: number) => {
 }
 
 interface TickerWithFunding extends Ticker {
-  fundingRates: {
-    [key: string]: number // key 为时间范围，value 为累积资金费率
-  }
+  fundingRates: Summary
 }
 
 type SortField = 'symbol' | 'fundingRate' | 'volume'
@@ -90,6 +76,7 @@ export default function FundingRatePage() {
   const [timeRange, setTimeRange] = useState('1d')
   const [tickers, setTickers] = useState<TickerWithFunding[]>([])
   const [loading, setLoading] = useState(true)
+  const [collateralUnavailable, setCollateralUnavailable] = useState(false)
   const [failed, setFailed] = useState(false)
   const [completedTickers, setCompletedTickers] = useState(0)
   const [totalTickers, setTotalTickers] = useState(0)
@@ -97,7 +84,6 @@ export default function FundingRatePage() {
   const [sortOrder, setSortOrder] = useState<SortOrder>('desc')
   const [selectedSymbol, setSelectedSymbol] = useState<string | null>(null)
   const [historicalRates, setHistoricalRates] = useState<{ dateTs: number; fundingRate: number }[]>([])
-  const [showModal, setShowModal] = useState(false)
   const [currentPage, setCurrentPage] = useState(1)
   const [favoriteFilter, setFavoriteFilter] = useState<FavoriteFilter>('all')
   const [collateralFilter, setCollateralFilter] = useState<CollateralFilter>('all')
@@ -137,25 +123,28 @@ export default function FundingRatePage() {
     return result
   }, [tickers, collateralTickers, collateralFilter, favoriteFilter, favorites])
 
-  const sortedTickers = [...filteredTickers].sort((a, b) => {
+  const sortedTickers = useMemo(() => [...filteredTickers].sort((a, b) => {
     let comparison = 0
+    const left = a.fundingRates[timeRange]
+    const right = b.fundingRates[timeRange]
     switch (sortField) {
       case 'symbol':
         comparison = a.symbol.localeCompare(b.symbol)
         break
       case 'fundingRate':
-        comparison = a.fundingRates[timeRange] - b.fundingRates[timeRange]
+        if (left == null || right == null) return Number(left == null) - Number(right == null)
+        comparison = left - right
         break
       case 'volume':
         comparison = a.volumeQuote - b.volumeQuote
         break
     }
     return sortOrder === 'asc' ? comparison : -comparison
-  })
-
+  }), [filteredTickers, sortField, sortOrder, timeRange])
 
   const totalPages = Math.ceil(sortedTickers.length / itemsPerPage)
-  const startIndex = (currentPage - 1) * itemsPerPage
+  const page = Math.max(1, Math.min(currentPage, totalPages))
+  const startIndex = (page - 1) * itemsPerPage
   const endIndex = startIndex + itemsPerPage
   const currentTickers = sortedTickers.slice(startIndex, endIndex)
 
@@ -173,115 +162,68 @@ export default function FundingRatePage() {
   }, [favoriteFilter, collateralFilter])
 
   useEffect(() => {
-    const fetchData = async () => {
+    const controller = new AbortController()
+    const { signal } = controller
+    async function fetchData() {
       try {
-        setLoading(true)
-        const [tickersResponse, collateralResponse] = await Promise.all([
-          getTickers(),
-          getCollateralTickers()
+        const [market, collateral] = await Promise.all([
+          getTickers(signal), getCollateralTickers(signal).catch(() => null)
         ])
-
-        setCollateralTickers(collateralResponse.tickers)
-        const perpetualTickers = tickersResponse.tickers
-          .filter(ticker => ticker.tag === 'perpetual')
-          //.filter(ticker => ticker.volumeQuote >= 1000) // 过滤掉交易量小于 1K 的交易对
-
-        setCompletedTickers(0)
-        setTotalTickers(perpetualTickers.length)
-
-        // 并发受限地获取每个交易对的资金费率历史并计算所有时间周期的累积值
-        const limit = 10
-        const tasks = perpetualTickers.map((ticker) => async () => {
+        if (signal.aborted) return
+        setCollateralUnavailable(!collateral)
+        setCollateralTickers(collateral?.tickers ?? [])
+        const contracts = market.tickers.filter(t => t.tag === 'perpetual')
+        setTotalTickers(contracts.length)
+        const results: TickerWithFunding[] = []
+        let next = 0
+        async function worker() {
+          while (!signal.aborted && next < contracts.length) {
+            const ticker = contracts[next++]
+            let fundingRates: Summary = {}
             try {
-              const fundingResponse = await getFundingRates(ticker.symbol)
-              const now = Date.now()
-
-              // 计算所有时间周期的累积资金费率
-              const fundingRates = Object.entries(timeRangeToHours).reduce((acc, [range, hours]) => {
-                const startTime = now - hours * 60 * 60 * 1000
-
-                // 过滤出指定时间范围内的费率数据
-                const relevantRates = fundingResponse.rates.filter(
-                  rate => new Date(rate.timestamp).getTime() >= startTime
-                )
-
-                // 计算累积资金费率
-                const cumulativeRate = relevantRates.reduce(
-                  (sum, rate) => sum + rate.relativeFundingRate,
-                  0
-                )
-
-                return {
-                  ...acc,
-                  [range]: cumulativeRate
-                }
-              }, {} as { [key: string]: number })
-
-              return {
-                ...ticker,
-                fundingRates
-              }
-            } catch (error) {
-              console.error(`Error fetching funding rates for ${ticker.symbol}:`, error)
-              return {
-                ...ticker,
-                fundingRates: Object.keys(timeRangeToHours).reduce((acc, range) => ({
-                  ...acc,
-                  [range]: 0
-                }), {})
-              }
+              const params = new URLSearchParams({ symbol: ticker.symbol, summary: '1' })
+              const response = await fetch(`/api/funding-rates?${params}`, { signal })
+              if (response.ok) fundingRates = await response.json()
+            } catch {
+              if (signal.aborted) return
             }
-          })
-        const runWithLimit = async <T,>(fns: (() => Promise<T>)[], concurrency: number) => {
-          const results: T[] = new Array(fns.length)
-          let index = 0
-          const workers = new Array(Math.min(concurrency, fns.length)).fill(0).map(async () => {
-            while (true) {
-              const current = index++
-              if (current >= fns.length) break
-              results[current] = await fns[current]()
-              setCompletedTickers(prev => prev + 1)
-            }
-          })
-          await Promise.all(workers)
-          return results
+            results.push({ ...ticker, fundingRates })
+            if (results.length % 10 === 0) setCompletedTickers(results.length)
+          }
         }
-        const tickersWithFunding = await runWithLimit(tasks, limit)
-
-        setTickers(tickersWithFunding)
-      } catch (error) {
-        setFailed(true)
-        console.error('Error fetching data:', error)
+        await Promise.all(Array.from({length: Math.min(10, contracts.length)}, worker))
+        if (!signal.aborted) setTickers(results)
+      } catch {
+        if (!signal.aborted) setFailed(true)
       } finally {
-        setLoading(false)
+        if (!signal.aborted) setLoading(false)
       }
     }
-
     fetchData()
+    return () => controller.abort()
   }, [])
 
-  const handleRowClick = async (symbol: string) => {
-    try {
-      const response = await getFundingRates(symbol)
+  const [historyMessage, setHistoryMessage] = useState('')
+  useEffect(() => {
+    if (!selectedSymbol) return
+    const controller = new AbortController()
+    setHistoricalRates([])
+    setHistoryMessage('Loading history…')
+    getFundingRates(selectedSymbol, controller.signal).then(({ rates }) => {
+      if (controller.signal.aborted) return
       const now = Date.now()
       const hours = timeRangeToHours[timeRange as keyof typeof timeRangeToHours]
-      const startTime = now - hours * 60 * 60 * 1000
-
-      const rates = response.rates
-        .filter(rate => new Date(rate.timestamp).getTime() >= startTime)
-        .map(rate => ({
-          dateTs: new Date(rate.timestamp).getTime(),
-          fundingRate: rate.relativeFundingRate
-        }))
+      const points = rates
+        .map(rate => ({dateTs: Date.parse(rate.timestamp), fundingRate: rate.relativeFundingRate}))
+        .filter(p => p.dateTs >= now - hours * 3600000 && p.dateTs <= now && Number.isFinite(p.fundingRate))
         .sort((a, b) => a.dateTs - b.dateTs)
-
-      setHistoricalRates(rates)
-      setSelectedSymbol(symbol.replace('PF_', '').replace('USD', ''))
-      setShowModal(true)
-    } catch (error) {
-      console.error('Error fetching historical rates:', error)
-    }
-  }
+      setHistoricalRates(points)
+      setHistoryMessage(points.length ? '' : 'No history in this period.')
+    }).catch(() => {
+      if (!controller.signal.aborted) setHistoryMessage('History unavailable. Reopen to retry.')
+    })
+    return () => controller.abort()
+  }, [selectedSymbol, timeRange])
 
   return (
     <div className="rates">
@@ -302,7 +244,7 @@ export default function FundingRatePage() {
             </SelectContent>
           </Select>
 
-          <Select value={collateralFilter} onValueChange={(value) => setCollateralFilter(value as CollateralFilter)}>
+          <Select disabled={collateralUnavailable} value={collateralFilter} onValueChange={(value) => setCollateralFilter(value as CollateralFilter)}>
             <SelectTrigger className="w-[160px]">
               <SelectValue placeholder="Collateral filter" />
             </SelectTrigger>
@@ -328,6 +270,7 @@ export default function FundingRatePage() {
         </div>
       </div>
 
+      {collateralUnavailable && <p role="status" className="mb-3 text-sm">Collateral filter unavailable.</p>}
       <div className="panel">
         <Table>
           <TableHeader>
@@ -396,7 +339,7 @@ export default function FundingRatePage() {
                 <TableRow
                   key={ticker.symbol}
                   className="cursor-pointer hover:bg-muted/50"
-                  onClick={() => handleRowClick(ticker.symbol)}
+                  onClick={() => setSelectedSymbol(ticker.symbol)}
                 >
                   <TableCell>{startIndex + index + 1}</TableCell>
                   <TableCell className="font-medium">
@@ -417,13 +360,17 @@ export default function FundingRatePage() {
                           }`}
                         />
                       </Button>
-                      {ticker.symbol.replace('PF_', '').replace('USD', '')}
+                      <button className="min-h-11" onClick={() => setSelectedSymbol(ticker.symbol)}>
+                        {ticker.symbol.replace(/^PF_/, '').replace(/USD$/, '')}
+                      </button>
                     </div>
                   </TableCell>
                   <TableCell>
-                    <span className={ticker.fundingRates[timeRange] >= 0 ? 'text-red-500' : 'text-green-500'}>
+                    {ticker.fundingRates[timeRange] == null ? (
+                      <span aria-label="Rate unavailable">—</span>
+                    ) : <span className={ticker.fundingRates[timeRange] >= 0 ? 'text-red-500' : 'text-green-500'}>
                       {(ticker.fundingRates[timeRange] * 100).toFixed(4)}%
-                    </span>
+                    </span>}
                   </TableCell>
                   <TableCell>{formatVolume(ticker.volumeQuote)}</TableCell>
                 </TableRow>
@@ -433,15 +380,15 @@ export default function FundingRatePage() {
         </Table>
       </div>
 
-      {!loading && <MarketPager page={currentPage} total={totalPages} onChange={setCurrentPage} />}
+      {!loading && <MarketPager page={page} total={totalPages} onChange={setCurrentPage} />}
 
-      <Dialog open={showModal} onOpenChange={setShowModal}>
+      <Dialog open={!!selectedSymbol} onOpenChange={open => { if (!open) setSelectedSymbol(null) }}>
         <DialogContent className="max-w-3xl">
           <DialogHeader>
             <DialogTitle>{selectedSymbol} Funding Rate History</DialogTitle>
           </DialogHeader>
           <div className="min-w-0 py-4">
-            <FundingRateChart data={historicalRates} lines={['fundingRate']} />
+             {historyMessage || <FundingRateChart data={historicalRates} lines={['fundingRate']} />}
           </div>
         </DialogContent>
       </Dialog>
