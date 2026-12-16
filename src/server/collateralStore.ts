@@ -1,11 +1,7 @@
 import { ensureSchema, getSql } from '@/lib/db'
-
-const DEFAULT_COLLATERAL = [
-  'AAVE','ALGO','ARB','FET','AVAX','BTC','TAO','TIA','ADA','LINK','ATOM','CRV','DAI','MANA','DOGE','WIF','ENA','ETH','FARTCOIN','FIL','INJ','KAS','KSM','LTC','MINA','NEAR','ONDO','PAXG','PEPE','DOT','RENDER','SEI','SHIB','SOL','SPX','XLM','STX','SUI','USDT','XTZ','GRT','RUNE','TRX','UNI','USDC','XRP'
-]
+import { defaultSymbols, additionsV2 } from './collateralDefaults'
 
 const SYMBOL_RE = /^PF_[A-Z0-9]+USD$/
-const DEFAULT_SYMBOLS = Array.from(new Set(DEFAULT_COLLATERAL.filter(Boolean).map((t) => `PF_${t}USD`)))
 
 type CollateralRow = { symbol: string }
 
@@ -20,18 +16,38 @@ async function ensureCollateralSeed() {
   const sql = getSql()
   if (collateralSeeded) return sql
 
-  // Remember initialization even when the last symbol is deliberately removed.
-  await sql`CREATE TABLE IF NOT EXISTS collateral_seed (id BOOLEAN PRIMARY KEY)`
-  await sql`
-    WITH first_seed AS (
-      INSERT INTO collateral_seed (id) VALUES (TRUE)
-      ON CONFLICT DO NOTHING RETURNING id
-    )
-    INSERT INTO collateral_tickers (symbol)
-    SELECT unnest(${DEFAULT_SYMBOLS}::text[]) FROM first_seed
-    WHERE NOT EXISTS (SELECT 1 FROM collateral_tickers)
-    ON CONFLICT DO NOTHING
-  `
+  // A persistent revision prevents cold starts from undoing manual edits.
+  await sql.transaction([
+    sql`CREATE TABLE IF NOT EXISTS collateral_seed (id BOOLEAN PRIMARY KEY)`,
+    sql`ALTER TABLE collateral_seed ADD COLUMN IF NOT EXISTS revision INTEGER NOT NULL DEFAULT 1`,
+    sql`
+      WITH first_seed AS (
+        INSERT INTO collateral_seed (id) VALUES (TRUE)
+        ON CONFLICT DO NOTHING RETURNING id
+      )
+      INSERT INTO collateral_tickers (symbol)
+      SELECT unnest(${defaultSymbols}::text[]) FROM first_seed
+      WHERE NOT EXISTS (SELECT 1 FROM collateral_tickers)
+      ON CONFLICT DO NOTHING
+    `,
+    sql`
+      WITH upgrade AS (
+        UPDATE collateral_seed SET revision = 2 WHERE id AND revision < 2
+        RETURNING id
+      ), retired AS (
+        DELETE FROM collateral_tickers
+        WHERE symbol IN ('PF_BTCUSD', 'PF_DAIUSD', 'PF_KSMUSD', 'PF_MINAUSD')
+          AND EXISTS (SELECT 1 FROM upgrade)
+        RETURNING symbol
+      )
+      INSERT INTO collateral_tickers (symbol)
+      SELECT unnest(${additionsV2}::text[]) FROM upgrade
+      WHERE EXISTS (SELECT 1 FROM collateral_tickers)
+      UNION ALL
+      SELECT 'PF_XBTUSD' FROM retired WHERE symbol = 'PF_BTCUSD'
+      ON CONFLICT DO NOTHING
+    `,
+  ])
 
   collateralSeeded = true
   return sql
